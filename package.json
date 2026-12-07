@@ -6,6 +6,7 @@
     "main": "src/server.js",
     "type": "module",
     "scripts": {
+        "test": "nodemon src/sync/inspect.js",
         "start": "node src/server.js",
         "dev": "nodemon src/server.js"
     },
