@@ -1,6 +1,6 @@
 {
     "name": "animap",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "description": "Anime id mapping api across different providers",
     "author": "Ari-kashimu",
     "main": "src/server.js",
