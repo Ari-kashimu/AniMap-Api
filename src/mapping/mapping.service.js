@@ -26,7 +26,7 @@ const getAnimeByAnilistId = (id) => {
     const positionInAnilistIndex = anilistIndex[id]?.["anime-list"];
 
     // Return Error if not found
-    if (!positionInAnilistIndex) {
+    if (!positionInAnilistIndex || positionInAnilistIndex.length === 0) {
         return {
             success: false,
             message: "AniList ID does not exist",

@@ -1,157 +1,156 @@
-
 name: Sync Fribb Anime Data
 
 on:
-  # Run every day at 03:17 UTC (08:17 Pakistan time)
-  schedule:
-    - cron: "17 3 * * *"
+    # Run every day at 03:17 UTC (08:17 Pakistan time)
+    schedule:
+        - cron: "0 3 */3 * *"
 
-  # Allow us to run synchronization manually
-  workflow_dispatch:
+    # Allow us to run synchronization manually
+    workflow_dispatch:
 
 permissions:
-  contents: write
+    contents: write
 
 jobs:
-  sync:
-    runs-on: ubuntu-latest
+    sync:
+        runs-on: ubuntu-latest
 
-    steps:
-      # 1. Get our AniMap repository
-      - name: Checkout AniMap
-        uses: actions/checkout@v4
+        steps:
+            # 1. Get our AniMap repository
+            - name: Checkout AniMap
+              uses: actions/checkout@v4
 
-      # 2. Download both files from the same Fribb commit
-      - name: Download Fribb data
-        shell: bash
-        run: |
-          set -euo pipefail
+            # 2. Download both files from the same Fribb commit
+            - name: Download Fribb data
+              shell: bash
+              run: |
+                  set -euo pipefail
 
-          FRIBB_SHA=$(git ls-remote https://github.com/Fribb/anime-lists.git refs/heads/master | awk '{print $1}')
+                  FRIBB_SHA=$(git ls-remote https://github.com/Fribb/anime-lists.git refs/heads/master | awk '{print $1}')
 
-          if [ -z "$FRIBB_SHA" ]; then
-            echo "ERROR: Could not retrieve Fribb commit SHA"
-            exit 1
-          fi
+                  if [ -z "$FRIBB_SHA" ]; then
+                    echo "ERROR: Could not retrieve Fribb commit SHA"
+                    exit 1
+                  fi
 
-          echo "Using Fribb commit: $FRIBB_SHA"
+                  echo "Using Fribb commit: $FRIBB_SHA"
 
-          TEMP_DIR=$(mktemp -d)
-          echo "TEMP_DIR=$TEMP_DIR" >> "$GITHUB_ENV"
+                  TEMP_DIR=$(mktemp -d)
+                  echo "TEMP_DIR=$TEMP_DIR" >> "$GITHUB_ENV"
 
-          curl -fLsS \
-            "https://raw.githubusercontent.com/Fribb/anime-lists/${FRIBB_SHA}/anime-list-mini.json" \
-            -o "$TEMP_DIR/anime-list-mini.json"
+                  curl -fLsS \
+                    "https://raw.githubusercontent.com/Fribb/anime-lists/${FRIBB_SHA}/anime-list-mini.json" \
+                    -o "$TEMP_DIR/anime-list-mini.json"
 
-          curl -fLsS \
-            "https://raw.githubusercontent.com/Fribb/anime-lists/${FRIBB_SHA}/indices/anilist_index.json" \
-            -o "$TEMP_DIR/anilist_index.json"
+                  curl -fLsS \
+                    "https://raw.githubusercontent.com/Fribb/anime-lists/${FRIBB_SHA}/indices/anilist_index.json" \
+                    -o "$TEMP_DIR/anilist_index.json"
 
-          echo "Both files downloaded successfully."
+                  echo "Both files downloaded successfully."
 
-      # 3. Validate downloaded files
-      - name: Validate downloaded files
-        shell: bash
-        run: |
-          set -euo pipefail
+            # 3. Validate downloaded files
+            - name: Validate downloaded files
+              shell: bash
+              run: |
+                  set -euo pipefail
 
-          DATASET="$TEMP_DIR/anime-list-mini.json"
-          INDEX="$TEMP_DIR/anilist_index.json"
+                  DATASET="$TEMP_DIR/anime-list-mini.json"
+                  INDEX="$TEMP_DIR/anilist_index.json"
 
-          echo "Checking dataset structure..."
+                  echo "Checking dataset structure..."
 
-          if ! jq -e '
-            type == "array" and
-            length > 0 and
-            (.[0] | type == "object")
-          ' "$DATASET" > /dev/null; then
-            echo "ERROR: Dataset structure is invalid."
-            exit 1
-          fi
+                  if ! jq -e '
+                    type == "array" and
+                    length > 0 and
+                    (.[0] | type == "object")
+                  ' "$DATASET" > /dev/null; then
+                    echo "ERROR: Dataset structure is invalid."
+                    exit 1
+                  fi
 
-          DATASET_COUNT=$(jq 'length' "$DATASET")
+                  DATASET_COUNT=$(jq 'length' "$DATASET")
 
-          echo "Dataset validation passed!"
-          echo "Dataset records: $DATASET_COUNT"
+                  echo "Dataset validation passed!"
+                  echo "Dataset records: $DATASET_COUNT"
 
-          echo ""
-          echo "Checking index structure..."
+                  echo ""
+                  echo "Checking index structure..."
 
-          if ! jq -e '
-            type == "object" and
-            length > 0 and
-            all(
-              .[];
-              type == "object" and
-              (
-                if has("anime-list")
-                then (.["anime-list"] | type == "array")
-                else true
-                end
-              )
-            )
-          ' "$INDEX" > /dev/null; then
-            echo "ERROR: Index structure is invalid."
-            exit 1
-          fi
+                  if ! jq -e '
+                    type == "object" and
+                    length > 0 and
+                    all(
+                      .[];
+                      type == "object" and
+                      (
+                        if has("anime-list")
+                        then (.["anime-list"] | type == "array")
+                        else true
+                        end
+                      )
+                    )
+                  ' "$INDEX" > /dev/null; then
+                    echo "ERROR: Index structure is invalid."
+                    exit 1
+                  fi
 
-          echo "Index entry structure passed!"
+                  echo "Index entry structure passed!"
 
-          echo ""
-          echo "Checking anime-list positions..."
+                  echo ""
+                  echo "Checking anime-list positions..."
 
-          if ! jq -e --argjson count "$DATASET_COUNT" '
-            [
-              .[]
-              | .["anime-list"]? // []
-              | .[]
-            ] as $positions |
+                  if ! jq -e --argjson count "$DATASET_COUNT" '
+                    [
+                      .[]
+                      | .["anime-list"]? // []
+                      | .[]
+                    ] as $positions |
 
-            ($positions | length) > 0 and
-            all(
-              $positions[];
-              type == "number" and
-              floor == . and
-              . >= 0 and
-              . < $count
-            )
-          ' "$INDEX" > /dev/null; then
-            echo "ERROR: Invalid anime-list positions detected."
-            exit 1
-          fi
+                    ($positions | length) > 0 and
+                    all(
+                      $positions[];
+                      type == "number" and
+                      floor == . and
+                      . >= 0 and
+                      . < $count
+                    )
+                  ' "$INDEX" > /dev/null; then
+                    echo "ERROR: Invalid anime-list positions detected."
+                    exit 1
+                  fi
 
-          echo "Anime-list positions passed!"
+                  echo "Anime-list positions passed!"
 
-          echo ""
-          echo "Both files passed validation successfully!"
+                  echo ""
+                  echo "Both files passed validation successfully!"
 
-      # 4. Replace both local files
-      - name: Update AniMap data
-        shell: bash
-        run: |
-          set -euo pipefail
+            # 4. Replace both local files
+            - name: Update AniMap data
+              shell: bash
+              run: |
+                  set -euo pipefail
 
-          mkdir -p data/indices
+                  mkdir -p data/indices
 
-          cp "$TEMP_DIR/anime-list-mini.json" data/anime-list-mini.json
-          cp "$TEMP_DIR/anilist_index.json" data/indices/anilist_index.json
+                  cp "$TEMP_DIR/anime-list-mini.json" data/anime-list-mini.json
+                  cp "$TEMP_DIR/anilist_index.json" data/indices/anilist_index.json
 
-          echo "AniMap data updated successfully."
+                  echo "AniMap data updated successfully."
 
-      # 5. Commit only when something changed
-      - name: Commit updated data
-        shell: bash
-        run: |
-          set -euo pipefail
+            # 5. Commit only when something changed
+            - name: Commit updated data
+              shell: bash
+              run: |
+                  set -euo pipefail
 
-          git add data/anime-list-mini.json data/indices/anilist_index.json
+                  git add data/anime-list-mini.json data/indices/anilist_index.json
 
-          if git diff --cached --quiet; then
-            echo "No changes detected. AniMap is already up to date."
-          else
-            git config user.name "AniMap AI"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                  if git diff --cached --quiet; then
+                    echo "No changes detected. AniMap is already up to date."
+                  else
+                    git config user.name "AniMap AI"
+                    git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-            git commit -m "chore(data): sync Fribb anime mappings"
-            git push origin "HEAD:${GITHUB_REF_NAME}"
-          fi
+                    git commit -m "chore: sync Fribb anime dataset and AniList index"
+                    git push origin "HEAD:${GITHUB_REF_NAME}"
+                  fi
