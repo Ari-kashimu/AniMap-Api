@@ -1,0 +1,98 @@
+name: AniMap Data Synchronization
+
+on:
+    # Run every day at 03:17 UTC (08:17 Pakistan time)
+    schedule:
+        - cron: "0 3 * * *"
+
+    # Allow us to run synchronization manually
+    workflow_dispatch:
+
+permissions:
+    contents: write
+
+jobs:
+    sync:
+        runs-on: ubuntu-latest
+
+        steps:
+            # 1. Get our AniMap repository
+            - name: Checkout AniMap
+              uses: actions/checkout@v4
+
+            # 2. Download both files from the same Fribb commit
+            - name: Download Fribb data
+              shell: bash
+              run: |
+                  set -euo pipefail
+
+                  FRIBB_SHA=$(git ls-remote https://github.com/Fribb/anime-lists.git refs/heads/master | awk '{print $1}')
+
+                  if [ -z "$FRIBB_SHA" ]; then
+                    echo "Could not retrieve Fribb commit SHA"
+                    exit 1
+                  fi
+
+                  echo "Using Fribb commit: $FRIBB_SHA"
+
+                  TEMP_DIR=$(mktemp -d)
+                  echo "TEMP_DIR=$TEMP_DIR" >> "$GITHUB_ENV"
+
+                  curl -fLsS \
+                    "https://raw.githubusercontent.com/Fribb/anime-lists/${FRIBB_SHA}/anime-list-mini.json" \
+                    -o "$TEMP_DIR/anime-list-mini.json"
+
+                  curl -fLsS \
+                    "https://raw.githubusercontent.com/Fribb/anime-lists/${FRIBB_SHA}/indices/anilist_index.json" \
+                    -o "$TEMP_DIR/anilist_index.json"
+
+            # 3. Validate both JSON files and index positions
+            - name: Validate downloaded files
+              shell: bash
+              run: |
+                  set -euo pipefail
+
+                  DATASET="$TEMP_DIR/anime-list-mini.json"
+                  INDEX="$TEMP_DIR/anilist_index.json"
+
+                  jq -e 'type == "array" and length > 0 and (.[0] | type == "object")' "$DATASET" > /dev/null
+
+                  DATASET_COUNT=$(jq 'length' "$DATASET")
+
+                  jq -e --argjson count "$DATASET_COUNT" '
+                    type == "object" and
+                    length > 0 and
+                    all(.[]; (.["anime-list"] | type == "array")) and
+                    (
+                      [.[] | .["anime-list"][]] as $positions |
+                      ($positions | length) > 0 and
+                      all($positions[]; type == "number" and floor == . and . >= 0 and . < $count)
+                    )
+                  ' "$INDEX" > /dev/null
+
+                  echo "Dataset records: $DATASET_COUNT"
+                  echo "Both files passed validation."
+
+            # 4. Replace both local files
+            - name: Update AniMap data
+              run: |
+                  mkdir -p data/indices
+
+                  cp "$TEMP_DIR/anime-list-mini.json" data/anime-list-mini.json
+                  cp "$TEMP_DIR/anilist_index.json" data/indices/anilist_index.json
+
+            # 5. Commit only when something changed
+            - name: Commit updated data
+              shell: bash
+              run: |
+                  git add data/anime-list-mini.json data/indices/anilist_index.json
+
+                  if git diff --cached --quiet; then
+                    echo "No changes detected. AniMap is already up to date."
+                  else
+                    git config user.name "AniMap AI"
+                    git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+                    git commit -m "chore(data): sync Fribb anime mappings"
+                    git push origin "HEAD:${GITHUB_REF_NAME}"
+                  fi

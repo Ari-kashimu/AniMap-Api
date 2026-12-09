@@ -32,9 +32,9 @@ console.log("\n========== DATASET INSPECTION ==========\n");
 
 console.log("Total records:", animeData.length);
 
-console.log("Records with AniList IDs:", countWithIds(["themoviedb_id"]));
+console.log("Records with TMDB IDs:", countWithIds(["themoviedb_id"]));
 
-console.log("Records with TMDB IDs:", countWithIds(["anilist_id"]));
+console.log("Records with Anilist IDs:", countWithIds(["anilist_id"]));
 
 console.log("Records with MAL IDs:", countWithIds(["mal_id"]));
 
