@@ -6,7 +6,7 @@ on:
   schedule:
     - cron: "17 3 * * *"
 
-  # Allow manual synchronization
+  # Allow us to run synchronization manually
   workflow_dispatch:
 
 permissions:
@@ -49,162 +49,101 @@ jobs:
 
           echo "Both files downloaded successfully."
 
-      # 3. Diagnose the downloaded files
-      - name: Diagnose downloaded files
+      # 3. Validate downloaded files
+      - name: Validate downloaded files
         shell: bash
         run: |
-          set -uo pipefail
+          set -euo pipefail
 
           DATASET="$TEMP_DIR/anime-list-mini.json"
           INDEX="$TEMP_DIR/anilist_index.json"
 
-          echo "========================================"
-          echo "DATASET DIAGNOSTICS"
-          echo "========================================"
+          echo "Checking dataset structure..."
 
-          echo "Checking whether dataset is valid JSON..."
-
-          if ! jq empty "$DATASET"; then
-            echo "ERROR: Dataset is not valid JSON."
+          if ! jq -e '
+            type == "array" and
+            length > 0 and
+            (.[0] | type == "object")
+          ' "$DATASET" > /dev/null; then
+            echo "ERROR: Dataset structure is invalid."
             exit 1
           fi
 
           DATASET_COUNT=$(jq 'length' "$DATASET")
 
-          echo "Dataset type: $(jq -r 'type' "$DATASET")"
-          echo "Total records: $DATASET_COUNT"
+          echo "Dataset validation passed!"
+          echo "Dataset records: $DATASET_COUNT"
 
           echo ""
-          echo "First dataset record:"
-          jq '.[0]' "$DATASET"
+          echo "Checking index structure..."
 
-          echo ""
-          echo "========================================"
-          echo "INDEX DIAGNOSTICS"
-          echo "========================================"
-
-          echo "Checking whether index is valid JSON..."
-
-          if ! jq empty "$INDEX"; then
-            echo "ERROR: Index is not valid JSON."
+          if ! jq -e '
+            type == "object" and
+            length > 0 and
+            all(
+              .[];
+              type == "object" and
+              (
+                if has("anime-list")
+                then (.["anime-list"] | type == "array")
+                else true
+                end
+              )
+            )
+          ' "$INDEX" > /dev/null; then
+            echo "ERROR: Index structure is invalid."
             exit 1
           fi
 
-          echo ""
-          echo "Index overview:"
-
-          jq '
-            {
-              root_type: type,
-              total_entries: length,
-              first_entry: (to_entries[0] // null)
-            }
-          ' "$INDEX"
+          echo "Index entry structure passed!"
 
           echo ""
-          echo "========================================"
-          echo "INDEX ENTRY STRUCTURE"
-          echo "========================================"
+          echo "Checking anime-list positions..."
 
-          echo "Checking entries that do not contain an anime-list array..."
-
-          jq '
-            [
-              to_entries[]
-              | select(
-                  (.value | type) != "object"
-                  or (.value["anime-list"] | type) != "array"
-                )
-              | {
-                  key: .key,
-                  value_type: (.value | type),
-                  anime_list_type: (
-                    if (.value | type) == "object"
-                    then (.value["anime-list"] | type)
-                    else "not_an_object"
-                    end
-                  ),
-                  sample_value: .value
-                }
-              | . 
-            ]
-            | {
-                invalid_entry_count: length,
-                first_invalid_entries: .[0:5]
-              }
-          ' "$INDEX"
-
-          echo ""
-          echo "========================================"
-          echo "INDEX POSITION DIAGNOSTICS"
-          echo "========================================"
-
-          jq --argjson count "$DATASET_COUNT" '
+          if ! jq -e --argjson count "$DATASET_COUNT" '
             [
               .[]
-              | select(type == "object")
-              | .["anime-list"]
-              | select(type == "array")
+              | .["anime-list"]? // []
               | .[]
             ] as $positions |
 
-            {
-              total_positions: ($positions | length),
+            ($positions | length) > 0 and
+            all(
+              $positions[];
+              type == "number" and
+              floor == . and
+              . >= 0 and
+              . < $count
+            )
+          ' "$INDEX" > /dev/null; then
+            echo "ERROR: Invalid anime-list positions detected."
+            exit 1
+          fi
 
-              non_numeric: (
-                [$positions[] | select(type != "number")]
-                | length
-              ),
-
-              non_integer: (
-                [$positions[] | select(type == "number" and floor != .)]
-                | length
-              ),
-
-              negative: (
-                [$positions[] | select(type == "number" and . < 0)]
-                | length
-              ),
-
-              out_of_range: (
-                [$positions[] | select(type == "number" and . >= $count)]
-                | length
-              ),
-
-              sample_invalid_positions: (
-                [
-                  $positions[]
-                  | select(
-                      type != "number"
-                      or (type == "number" and (floor != . or . < 0 or . >= $count))
-                    )
-                ][0:10]
-              )
-            }
-          ' "$INDEX"
+          echo "Anime-list positions passed!"
 
           echo ""
-          echo "========================================"
-          echo "DIAGNOSTICS COMPLETE"
-          echo "========================================"
+          echo "Both files passed validation successfully!"
 
-          echo "The workflow will stop here intentionally."
-          echo "No files have been replaced or committed."
-
-          exit 1
-
-      # 4. Update AniMap data
+      # 4. Replace both local files
       - name: Update AniMap data
+        shell: bash
         run: |
+          set -euo pipefail
+
           mkdir -p data/indices
 
           cp "$TEMP_DIR/anime-list-mini.json" data/anime-list-mini.json
           cp "$TEMP_DIR/anilist_index.json" data/indices/anilist_index.json
 
-      # 5. Commit updated data only when something changed
+          echo "AniMap data updated successfully."
+
+      # 5. Commit only when something changed
       - name: Commit updated data
         shell: bash
         run: |
+          set -euo pipefail
+
           git add data/anime-list-mini.json data/indices/anilist_index.json
 
           if git diff --cached --quiet; then
