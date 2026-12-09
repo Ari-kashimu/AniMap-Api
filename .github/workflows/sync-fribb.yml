@@ -1,105 +1,218 @@
+
 name: Sync Fribb Anime Data
 
 on:
-    # Run every day at 03:17 UTC (08:17 Pakistan time)
-    schedule:
-        - cron: "17 3 * * *"
+  # Run every day at 03:17 UTC (08:17 Pakistan time)
+  schedule:
+    - cron: "17 3 * * *"
 
-    # Allow us to run synchronization manually
-    workflow_dispatch:
+  # Allow manual synchronization
+  workflow_dispatch:
 
 permissions:
-    contents: write
+  contents: write
 
 jobs:
-    sync:
-        runs-on: ubuntu-latest
+  sync:
+    runs-on: ubuntu-latest
 
-        steps:
-            # 1. Get our AniMap repository
-            - name: Checkout AniMap
-              uses: actions/checkout@v4
+    steps:
+      # 1. Get our AniMap repository
+      - name: Checkout AniMap
+        uses: actions/checkout@v4
 
-            # 2. Download both files from the same Fribb commit
-            - name: Download Fribb data
-              shell: bash
-              run: |
-                  set -euo pipefail
+      # 2. Download both files from the same Fribb commit
+      - name: Download Fribb data
+        shell: bash
+        run: |
+          set -euo pipefail
 
-                  FRIBB_SHA=$(git ls-remote https://github.com/Fribb/anime-lists.git refs/heads/master | awk '{print $1}')
+          FRIBB_SHA=$(git ls-remote https://github.com/Fribb/anime-lists.git refs/heads/master | awk '{print $1}')
 
-                  if [ -z "$FRIBB_SHA" ]; then
-                    echo "Could not retrieve Fribb commit SHA"
-                    exit 1
-                  fi
+          if [ -z "$FRIBB_SHA" ]; then
+            echo "ERROR: Could not retrieve Fribb commit SHA"
+            exit 1
+          fi
 
-                  echo "Using Fribb commit: $FRIBB_SHA"
+          echo "Using Fribb commit: $FRIBB_SHA"
 
-                  TEMP_DIR=$(mktemp -d)
-                  echo "TEMP_DIR=$TEMP_DIR" >> "$GITHUB_ENV"
+          TEMP_DIR=$(mktemp -d)
+          echo "TEMP_DIR=$TEMP_DIR" >> "$GITHUB_ENV"
 
-                  curl -fLsS \
-                    "https://raw.githubusercontent.com/Fribb/anime-lists/${FRIBB_SHA}/anime-list-mini.json" \
-                    -o "$TEMP_DIR/anime-list-mini.json"
+          curl -fLsS \
+            "https://raw.githubusercontent.com/Fribb/anime-lists/${FRIBB_SHA}/anime-list-mini.json" \
+            -o "$TEMP_DIR/anime-list-mini.json"
 
-                  curl -fLsS \
-                    "https://raw.githubusercontent.com/Fribb/anime-lists/${FRIBB_SHA}/indices/anilist_index.json" \
-                    -o "$TEMP_DIR/anilist_index.json"
+          curl -fLsS \
+            "https://raw.githubusercontent.com/Fribb/anime-lists/${FRIBB_SHA}/indices/anilist_index.json" \
+            -o "$TEMP_DIR/anilist_index.json"
 
-            # 3. Validate downloaded files (with debugging)
-            - name: Validate downloaded files
-              shell: bash
-              run: |
-                  set -euo pipefail
+          echo "Both files downloaded successfully."
 
-                  DATASET="$TEMP_DIR/anime-list-mini.json"
-                  INDEX="$TEMP_DIR/anilist_index.json"
+      # 3. Diagnose the downloaded files
+      - name: Diagnose downloaded files
+        shell: bash
+        run: |
+          set -uo pipefail
 
-                  echo "Checking dataset structure..."
+          DATASET="$TEMP_DIR/anime-list-mini.json"
+          INDEX="$TEMP_DIR/anilist_index.json"
 
-                  jq -e 'type == "array" and length > 0 and (.[0] | type == "object")' "$DATASET"
+          echo "========================================"
+          echo "DATASET DIAGNOSTICS"
+          echo "========================================"
 
-                  echo "Dataset structure passed!"
+          echo "Checking whether dataset is valid JSON..."
 
-                  DATASET_COUNT=$(jq 'length' "$DATASET")
+          if ! jq empty "$DATASET"; then
+            echo "ERROR: Dataset is not valid JSON."
+            exit 1
+          fi
 
-                  echo "Dataset records: $DATASET_COUNT"
-                  echo "Checking index structure..."
+          DATASET_COUNT=$(jq 'length' "$DATASET")
 
-                  jq -e --argjson count "$DATASET_COUNT" '
-                    type == "object" and
-                    length > 0 and
-                    all(.[]; (.["anime-list"] | type == "array")) and
-                    (
-                      [.[] | .["anime-list"][]] as $positions |
-                      ($positions | length) > 0 and
-                      all($positions[]; type == "number" and floor == . and . >= 0 and . < $count)
+          echo "Dataset type: $(jq -r 'type' "$DATASET")"
+          echo "Total records: $DATASET_COUNT"
+
+          echo ""
+          echo "First dataset record:"
+          jq '.[0]' "$DATASET"
+
+          echo ""
+          echo "========================================"
+          echo "INDEX DIAGNOSTICS"
+          echo "========================================"
+
+          echo "Checking whether index is valid JSON..."
+
+          if ! jq empty "$INDEX"; then
+            echo "ERROR: Index is not valid JSON."
+            exit 1
+          fi
+
+          echo ""
+          echo "Index overview:"
+
+          jq '
+            {
+              root_type: type,
+              total_entries: length,
+              first_entry: (to_entries[0] // null)
+            }
+          ' "$INDEX"
+
+          echo ""
+          echo "========================================"
+          echo "INDEX ENTRY STRUCTURE"
+          echo "========================================"
+
+          echo "Checking entries that do not contain an anime-list array..."
+
+          jq '
+            [
+              to_entries[]
+              | select(
+                  (.value | type) != "object"
+                  or (.value["anime-list"] | type) != "array"
+                )
+              | {
+                  key: .key,
+                  value_type: (.value | type),
+                  anime_list_type: (
+                    if (.value | type) == "object"
+                    then (.value["anime-list"] | type)
+                    else "not_an_object"
+                    end
+                  ),
+                  sample_value: .value
+                }
+              | . 
+            ]
+            | {
+                invalid_entry_count: length,
+                first_invalid_entries: .[0:5]
+              }
+          ' "$INDEX"
+
+          echo ""
+          echo "========================================"
+          echo "INDEX POSITION DIAGNOSTICS"
+          echo "========================================"
+
+          jq --argjson count "$DATASET_COUNT" '
+            [
+              .[]
+              | select(type == "object")
+              | .["anime-list"]
+              | select(type == "array")
+              | .[]
+            ] as $positions |
+
+            {
+              total_positions: ($positions | length),
+
+              non_numeric: (
+                [$positions[] | select(type != "number")]
+                | length
+              ),
+
+              non_integer: (
+                [$positions[] | select(type == "number" and floor != .)]
+                | length
+              ),
+
+              negative: (
+                [$positions[] | select(type == "number" and . < 0)]
+                | length
+              ),
+
+              out_of_range: (
+                [$positions[] | select(type == "number" and . >= $count)]
+                | length
+              ),
+
+              sample_invalid_positions: (
+                [
+                  $positions[]
+                  | select(
+                      type != "number"
+                      or (type == "number" and (floor != . or . < 0 or . >= $count))
                     )
-                  ' "$INDEX"
+                ][0:10]
+              )
+            }
+          ' "$INDEX"
 
-                  echo "Index structure passed!"
-                  echo "Both files passed validation."
+          echo ""
+          echo "========================================"
+          echo "DIAGNOSTICS COMPLETE"
+          echo "========================================"
 
-            # 4. Replace both local files
-            - name: Update AniMap data
-              run: |
-                  mkdir -p data/indices
+          echo "The workflow will stop here intentionally."
+          echo "No files have been replaced or committed."
 
-                  cp "$TEMP_DIR/anime-list-mini.json" data/anime-list-mini.json
-                  cp "$TEMP_DIR/anilist_index.json" data/indices/anilist_index.json
+          exit 1
 
-            # 5. Commit only when something changed
-            - name: Commit updated data
-              shell: bash
-              run: |
-                  git add data/anime-list-mini.json data/indices/anilist_index.json
+      # 4. Update AniMap data
+      - name: Update AniMap data
+        run: |
+          mkdir -p data/indices
 
-                  if git diff --cached --quiet; then
-                    echo "No changes detected. AniMap is already up to date."
-                  else
-                    git config user.name "AniMap AI"
-                    git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp "$TEMP_DIR/anime-list-mini.json" data/anime-list-mini.json
+          cp "$TEMP_DIR/anilist_index.json" data/indices/anilist_index.json
 
-                    git commit -m "chore(data): sync Fribb anime mappings"
-                    git push origin "HEAD:${GITHUB_REF_NAME}"
-                  fi
+      # 5. Commit updated data only when something changed
+      - name: Commit updated data
+        shell: bash
+        run: |
+          git add data/anime-list-mini.json data/indices/anilist_index.json
+
+          if git diff --cached --quiet; then
+            echo "No changes detected. AniMap is already up to date."
+          else
+            git config user.name "AniMap AI"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+            git commit -m "chore(data): sync Fribb anime mappings"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
