@@ -1,9 +1,9 @@
-name: AniMap Data Synchronization
+name: Sync Fribb Anime Data
 
 on:
     # Run every day at 03:17 UTC (08:17 Pakistan time)
     schedule:
-        - cron: "0 3 * * *"
+        - cron: "17 3 * * *"
 
     # Allow us to run synchronization manually
     workflow_dispatch:
@@ -46,7 +46,7 @@ jobs:
                     "https://raw.githubusercontent.com/Fribb/anime-lists/${FRIBB_SHA}/indices/anilist_index.json" \
                     -o "$TEMP_DIR/anilist_index.json"
 
-            # 3. Validate both JSON files and index positions
+            # 3. Validate downloaded files (with debugging)
             - name: Validate downloaded files
               shell: bash
               run: |
@@ -55,9 +55,16 @@ jobs:
                   DATASET="$TEMP_DIR/anime-list-mini.json"
                   INDEX="$TEMP_DIR/anilist_index.json"
 
-                  jq -e 'type == "array" and length > 0 and (.[0] | type == "object")' "$DATASET" > /dev/null
+                  echo "Checking dataset structure..."
+
+                  jq -e 'type == "array" and length > 0 and (.[0] | type == "object")' "$DATASET"
+
+                  echo "Dataset structure passed!"
 
                   DATASET_COUNT=$(jq 'length' "$DATASET")
+
+                  echo "Dataset records: $DATASET_COUNT"
+                  echo "Checking index structure..."
 
                   jq -e --argjson count "$DATASET_COUNT" '
                     type == "object" and
@@ -68,9 +75,9 @@ jobs:
                       ($positions | length) > 0 and
                       all($positions[]; type == "number" and floor == . and . >= 0 and . < $count)
                     )
-                  ' "$INDEX" > /dev/null
+                  ' "$INDEX"
 
-                  echo "Dataset records: $DATASET_COUNT"
+                  echo "Index structure passed!"
                   echo "Both files passed validation."
 
             # 4. Replace both local files
