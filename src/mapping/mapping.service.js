@@ -29,7 +29,7 @@ const getAnimeByAnilistId = (id) => {
     if (!positionInAnilistIndex || positionInAnilistIndex.length === 0) {
         return {
             success: false,
-            message: "AniList ID does not exist",
+            message: "AniList ID does not exist OR not listed in our index",
             data: null,
         };
     }
