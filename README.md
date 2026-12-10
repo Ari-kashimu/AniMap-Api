@@ -48,20 +48,20 @@ Runs automatically every 3 days.
 
 #### Base URL
 
-```http
-  https://ani-map-api.vercel.app/
+```bash
+   BASE URL https://ani-map-api.vercel.app/
 ```
 
 #### Health Check
 
-```http
-  https://ani-map-api.vercel.app/api/v1/health
+```bash
+    https://ani-map-api.vercel.app/api/v1/health
 ```
 
 #### Get Anime
 
-```http
-   /api/v1/mapping/anilist/:id
+```bash
+    /api/v1/mapping/anilist/:id
 ```
 
 | Parameter | Type     | Description                                |
@@ -70,8 +70,8 @@ Runs automatically every 3 days.
 
 #### Map Naruto
 
-```http
-  https://ani-map-api.vercel.app/api/v1/mapping/anilist/20
+```bash
+    https://ani-map-api.vercel.app/api/v1/mapping/anilist/20
 ```
 
 ### 📁 Data Source & Credits
