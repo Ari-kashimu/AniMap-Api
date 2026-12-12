@@ -49,7 +49,7 @@ Runs automatically every 3 days.
 #### Base URL
 
 ```bash
-   BASE URL https://ani-map-api.vercel.app/
+    BASE URL https://ani-map-api.vercel.app/
 ```
 
 #### Health Check
@@ -58,7 +58,7 @@ Runs automatically every 3 days.
     https://ani-map-api.vercel.app/api/v1/health
 ```
 
-#### Get Anime
+#### Get Anime Mappings
 
 ```bash
     /api/v1/mapping/anilist/:id
@@ -68,10 +68,39 @@ Runs automatically every 3 days.
 | :-------- | :------- | :----------------------------------------- |
 | `id`      | `string` | **Required**. Anilist Id of Anime to fetch |
 
-#### Map Naruto
+#### Example: Map Naruto
 
 ```bash
     https://ani-map-api.vercel.app/api/v1/mapping/anilist/20
+```
+
+#### Get Multiple Mappings
+
+```bash
+    POST /api/v1/mapping/anilist/batch
+```
+
+| Parameter | Type                   | Description                                          |
+| :-------- | :--------------------- | :--------------------------------------------------- |
+| `ids`     | `(number \| string)[]` | **Required**. Array of AniList anime IDs to look up. |
+
+#### Example: Map Multiple Animes (js)
+
+```javascript
+fetch("https://ani-map-api.vercel.app/api/v1/mapping/anilist/batch", {
+    method: "POST",
+    headers: {
+        "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+        ids: [20, 21, 123],
+    }),
+})
+    .then(async (res) => {
+        console.log("HTTP Status:", res.status);
+        console.log("Response:", await res.json());
+    })
+    .catch(console.error);
 ```
 
 ### 📁 Data Source & Credits
