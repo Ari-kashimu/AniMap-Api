@@ -57,7 +57,7 @@ const getBatchByAnilistIds = (ids) => {
         };
     }
     // Anime batch size limit
-    if (ids.length > 10) {
+    if (ids.length > 16) {
         return {
             success: false,
             status: 400,
