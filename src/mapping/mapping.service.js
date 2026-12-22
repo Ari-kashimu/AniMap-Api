@@ -57,12 +57,12 @@ const getBatchByAnilistIds = (ids) => {
         };
     }
     // Anime batch size limit
-    if (ids.length > 16) {
+    if (ids.length > 20) {
         return {
             success: false,
             status: 400,
             message:
-                "Maximum batch size is 10 IDs per request. You've exceed the limit.",
+                "Maximum batch size is 20 IDs per request. You've exceed the limit.",
         };
     }
 
