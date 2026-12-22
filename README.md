@@ -84,6 +84,8 @@ Runs automatically every 3 days.
 | :-------- | :--------------------- | :--------------------------------------------------- |
 | `ids`     | `(number \| string)[]` | **Required**. Array of AniList anime IDs to look up. |
 
+Max limit of the batch lookup is 20 anilist ids.
+
 #### Example: Map Multiple Animes (js)
 
 ```javascript
